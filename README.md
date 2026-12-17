@@ -37,3 +37,29 @@ AppTraces
 
 ## Learning
 The design allowed a single tenant's workload to become a platform-wide failure. The corrective direction is to make capacity, queues, limits, telemetry, and recovery explicit platform capabilities so that overload is contained rather than propagated.
+
+
+
+
+
+# Part 3 — Key Alert Definitions
+
+The following are initial production thresholds; validate and tune them against normal peak-hour baselines and agreed SLOs. Route alerts to the service owner with tenant, queue, region, and deployment dimensions where available. Use alert grouping/suppression to avoid paging repeatedly for the same sustained condition.
+
+## Alert 1 — Tenant queue saturation / noisy-neighbor detection
+- **Signal / metric:** Per-tenant payment queue depth (or oldest enqueued message age) from the payment worker/queue telemetry.
+- **Threshold:** Critical when any tenant's queue depth is above **1,000 messages for 5 consecutive minutes**, OR its oldest message age exceeds **60 seconds for 5 minutes**. (Use the age condition as the primary SLO signal if queue sizes vary by tenant.)
+- **Severity:** Sev 2 / High (page the on-call; escalate to Sev 1 if the shared payment SLO is breached or multiple tenants are affected).
+- **Why it matters:** It identifies a tenant's growing backlog before the backlog consumes shared worker capacity and causes cross-tenant latency or timeouts.
+
+## Alert 2 — Payment processing failure / latency SLO burn
+- **Signal / metric:** Payment API server-side failure rate (5xx + timed-out requests divided by total requests) and/or p95 end-to-end processing latency, measured over a rolling five-minute window.
+- **Threshold:** Critical when **5xx/time-out rate exceeds 5% for 5 consecutive minutes** with at least 100 requests, OR p95 latency exceeds **2 seconds for 5 consecutive minutes**.
+- **Severity:** Sev 1 / Critical (page primary and secondary on-call; notify incident commander).
+- **Why it matters:** It detects customer-visible degradation even when infrastructure CPU appears healthy, and catches the point where queue or dependency pressure is affecting payment outcomes.
+
+## Implementation notes
+- Add dimensions for `TenantId`, operation, region, and dependency, but avoid creating one alert per tenant; use dynamic thresholding or a single alert with top-affected-tenant context.
+- For Azure Monitor, implement queue metrics as metric alerts where available and request-rate/latency signals as Application Insights / Log Analytics scheduled-query alerts.
+- Include actionable alert descriptions: dashboard link, runbook, affected tenant(s), current queue age/depth, error rate, and recent deployment information.
+- The two rules complement each other: Alert 1 is an early leading indicator of overload; Alert 2 confirms customer impact.
